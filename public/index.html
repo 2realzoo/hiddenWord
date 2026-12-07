@@ -47,7 +47,6 @@
   .slot .bar { height: 6px; background: #0b0d12; border-radius: 3px; overflow: hidden; margin-top: 10px; }
   .slot .bar i { display: block; height: 100%; background: var(--dim); width: 0; transition: width .8s cubic-bezier(.2,.8,.2,1); }
   .slot .word { font-size: 18px; font-weight: 700; margin-top: 10px; min-height: 24px; }
-  .slot .embed { font-size: 12px; color: var(--dim); margin-top: 2px; }
   .slot.pending { border-color: var(--hot); }
   .slot .score.roll { color: var(--hot); }
   .slot .bar i.scan { width: 30%; background: var(--hot); animation: scan .8s ease-in-out infinite alternate; }
@@ -388,15 +387,14 @@ function runRace() {
 }
 
 function slotHtml(h, i, st) {
-  if (h?.pending) return `<div class="slot pending new"><div class="no">#${i + 1} · AI 채점 중</div><div class="score roll">00</div><div class="bar"><i class="scan"></i></div><div class="word">${esc(h.word)}</div><div class="embed">&nbsp;</div></div>`;
+  if (h?.pending) return `<div class="slot pending new"><div class="no">#${i + 1} · AI 채점 중</div><div class="score roll">00</div><div class="bar"><i class="scan"></i></div><div class="word">${esc(h.word)}</div></div>`;
   if (!h) return `<div class="slot empty"><div class="no">#${i + 1}</div><div class="score">--</div><div class="bar"><i></i></div><div class="word"></div></div>`;
   const isWin = st.win === h, isTop = st.top === h;
   const cls = ['slot', isWin ? 'win' : isTop ? 'top' : '', h.fresh ? 'new' : ''].join(' ');
   return `<div class="${cls}"><div class="no">#${i + 1}${isWin ? ' · 기준 도달' : isTop ? ' · 최고점' : ''}</div>
     <div class="score" data-to="${h.score}">${h.fresh ? '0' : fmt(h.score)}</div>
     <div class="bar"><i style="width:${h.fresh ? 0 : h.score}%" data-w="${h.score}"></i></div>
-    <div class="word">${esc(h.word)}</div>
-    <div class="embed">임베딩 ${h.embed == null ? '-' : fmt(h.embed)}</div></div>`;
+    <div class="word">${esc(h.word)}</div></div>`;
 }
 
 function viewHint() {
