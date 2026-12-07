@@ -100,6 +100,44 @@
   .wcard.picked { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 24px rgba(232,67,58,.35); transform: translateY(-8px); }
   .wcard.used { opacity: .3; cursor: default; font-size: 14px; }
   .peekword { font-size: 26px; font-weight: 800; color: var(--hot); min-width: 80px; }
+
+  /* 게임 설명 슬라이드 */
+  .intro { word-break: keep-all; position: fixed; inset: 0; z-index: 50; background: radial-gradient(1200px 700px at 80% 0%, #231419 0%, var(--bg) 60%); display: flex; flex-direction: column; user-select: none; }
+  .intro .stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 6vh 8vw; cursor: pointer; }
+  .intro .slide { width: 100%; max-width: 1400px; animation: slideIn .45s cubic-bezier(.2,.8,.2,1); }
+  .intro .slide.back { animation-name: slideBack; }
+  @keyframes slideIn { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: none; } }
+  @keyframes slideBack { from { opacity: 0; transform: translateX(-40px); } to { opacity: 1; transform: none; } }
+  .intro .kicker { color: var(--accent); font-weight: 800; letter-spacing: .3em; font-size: clamp(14px, 1.4vw, 22px); margin-bottom: 2vh; }
+  .intro h1 { font-size: clamp(40px, 6.5vw, 120px); line-height: 1.1; margin: 0 0 4vh; font-weight: 900; letter-spacing: -.02em; }
+  .intro h1 em { font-style: normal; color: var(--accent); }
+  .intro .lead { font-size: clamp(20px, 2.4vw, 40px); line-height: 1.55; color: #c9cfdb; max-width: 1200px; }
+  .intro .lead b { color: var(--text); }
+  .intro .lead .hot { color: var(--hot); font-weight: 800; }
+  .intro .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 2.4vw; margin-top: 2vh; }
+  .intro .step { background: rgba(255,255,255,.03); border: 1px solid var(--line); border-radius: 20px; padding: 3vh 2vw; }
+  .intro .step .n { font-size: clamp(36px, 4vw, 72px); font-weight: 900; color: var(--accent); line-height: 1; }
+  .intro .step .t { font-size: clamp(20px, 2vw, 34px); font-weight: 800; margin: 1.6vh 0 1vh; }
+  .intro .step .d { font-size: clamp(15px, 1.4vw, 24px); color: #aeb6c6; line-height: 1.5; }
+  .intro .demo { display: flex; flex-direction: column; gap: 2vh; margin-top: 1vh; max-width: 1100px; }
+  .intro .demo .r { display: grid; grid-template-columns: 9em 1fr 4em; align-items: center; gap: 2vw; font-size: clamp(20px, 2.2vw, 38px); font-weight: 800; }
+  .intro .demo .bar { height: clamp(14px, 1.6vh, 22px); background: #0b0d12; border-radius: 99px; overflow: hidden; }
+  .intro .demo .bar i { display: block; height: 100%; background: var(--dim); border-radius: 99px; animation: grow 1s cubic-bezier(.2,.8,.2,1) both; }
+  .intro .demo .r.hi .bar i { background: var(--accent); }
+  .intro .demo .r .v { text-align: right; font-variant-numeric: tabular-nums; }
+  @keyframes grow { from { width: 0 !important; } }
+  .intro .cards5 { display: flex; gap: 1.6vw; margin: 1vh 0 4vh; }
+  .intro .cards5 div { width: clamp(70px, 8vw, 150px); aspect-ratio: 3/4; border-radius: 14px; border: 1px solid var(--line); background: repeating-linear-gradient(45deg, #1b2030 0 10px, #161a26 10px 20px); display: grid; place-items: center; font-size: clamp(28px, 3.5vw, 64px); font-weight: 900; color: var(--dim); }
+  .intro .cards5 div.on { border-color: var(--accent); color: var(--accent); transform: translateY(-12px); box-shadow: 0 0 30px rgba(232,67,58,.35); }
+  .intro .pts { display: flex; gap: 2vw; margin-top: 1vh; }
+  .intro .pts div { flex: 1; text-align: center; border: 1px solid var(--line); border-radius: 18px; padding: 3vh 1vw; background: rgba(255,255,255,.03); }
+  .intro .pts b { display: block; font-size: clamp(40px, 5vw, 96px); color: var(--hot); line-height: 1.1; }
+  .intro .pts span { font-size: clamp(16px, 1.6vw, 28px); color: #aeb6c6; }
+  .intro footer { display: flex; align-items: center; justify-content: space-between; padding: 2.4vh 4vw; color: var(--dim); font-size: 14px; }
+  .intro .dots { display: flex; gap: 8px; }
+  .intro .dots i { width: 28px; height: 4px; border-radius: 2px; background: var(--line); cursor: pointer; }
+  .intro .dots i.on { background: var(--accent); }
+  .intro .nav { display: flex; gap: 10px; }
 </style>
 </head>
 <body>
@@ -121,6 +159,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let S = load() || fresh();
+let intro = { open: S.phase === 'setup', i: 0, dir: 1 }; // 처음 화면(준비 단계)에서는 설명부터 띄운다
 let info = {};
 let timer = { left: GUESS_SECONDS, id: null };
 
@@ -185,7 +224,7 @@ function viewSetup() {
       <label class="check">힌트 종료 기준 <input type="number" id="winAt" value="${S.winAt}" min="50" max="100" style="width:80px;background:#0b0d12;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px"> 점 이상</label>
       <label class="check" style="margin-left:20px"><input type="checkbox" id="dbl" ${S.doubleRound2 ? 'checked' : ''}> 2라운드 점수 2배</label>
     </div>
-    <div class="row"><button class="btn primary" id="start">게임 시작</button></div>
+    <div class="row"><button class="btn primary" id="start">게임 시작</button><button class="btn" id="howto">게임 설명 보기</button></div>
     <p class="hint-text" style="margin-top:22px">
       규칙 요약 · 각자 명사 5개 중 하나를 히든 워드로 고릅니다(2라운드는 남은 4개 중에서).
       출제자는 힌트를 최대 ${MAX_HINTS}개 내고, 힌트와 점수가 바로 화면에 뜹니다. ${S.winAt}점 이상이 나오면 그 즉시 힌트를 멈추고 그 단어를 공개하며,
@@ -290,6 +329,89 @@ function viewFinal() {
   </div>`;
 }
 
+/* ---------------- 게임 설명 ---------------- */
+function slides() {
+  const w = S.winAt;
+  return [
+    `<div class="kicker">LABQ WORKSHOP</div>
+     <h1>히든 <em>워드</em></h1>
+     <p class="lead">내 단어는 <b>숨기고</b>, 남의 단어는 <b>맞히는</b> 단어 추리 게임.<br>힌트를 낼 때마다 AI가 정답과 얼마나 가까운지 <span class="hot">0~100점</span>으로 바로 알려 줍니다.</p>`,
+    `<div class="kicker">STEP 1 · 단어 고르기</div>
+     <h1>카드 5장 중 <em>1장</em></h1>
+     <div class="cards5"><div>?</div><div class="on">?</div><div>?</div><div>?</div><div>?</div></div>
+     <p class="lead">각자 뒤집힌 단어 카드 5장을 받습니다. 출제 차례가 되면 한 장을 골라 <b>히든 워드</b>로 정합니다.<br>2라운드에서는 남은 4장 중에서 고릅니다. 다른 사람이 보지 않게!</p>`,
+    `<div class="kicker">STEP 2 · 힌트</div>
+     <h1>힌트는 최대 <em>10개</em></h1>
+     <p class="lead">출제자는 히든 워드와 관련된 한글 단어를 하나씩 힌트로 냅니다.<br>힌트를 내면 <b>힌트 단어와 점수</b>가 바로 화면에 뜹니다.<br>점수는 AI(GPT)가 <b>단어 벡터 점수를 참고해</b> 사람이 떠올리는 정도로 매깁니다.</p>`,
+    `<div class="kicker">점수 예시 · 히든 워드가 '기차'라면</div>
+     <h1>점수가 높을수록 <em>정답 근처</em></h1>
+     <div class="demo">
+       <div class="r hi"><span>열차</span><div class="bar"><i style="width:99%"></i></div><span class="v">99</span></div>
+       <div class="r"><span>철도</span><div class="bar"><i style="width:80%"></i></div><span class="v">80</span></div>
+       <div class="r"><span>연필</span><div class="bar"><i style="width:20%"></i></div><span class="v">20</span></div>
+       <div class="r"><span>고양이</span><div class="bar"><i style="width:0%"></i></div><span class="v">0</span></div>
+     </div>`,
+    `<div class="kicker">STEP 3 · 힌트가 멈추는 때</div>
+     <h1><em>${w}점</em> 이상이면 즉시 멈춤</h1>
+     <p class="lead">${w}점 이상인 힌트가 나오면 힌트 제시가 바로 끝나고 <b>그 힌트가 공개</b>됩니다.<br>10개를 다 낼 때까지 안 나오면 <b>점수가 가장 높았던 힌트</b>가 공개됩니다.<br><span class="hot">출제자는 너무 노골적인 힌트를 조심!</span></p>`,
+    `<div class="kicker">STEP 4 · 맞히기</div>
+     <h1><em>5분</em> 안에 동시 공개</h1>
+     <p class="lead">출제자를 뺀 모두가 히든 워드라고 생각하는 단어를 적고, 동시에 공개합니다.<br><b>피스 1개</b>를 쓰면 답을 하나 더 적을 수 있습니다.</p>`,
+    `<div class="kicker">STEP 5 · 점수</div>
+     <h1>맞히면 <em>+1점</em>, 못 맞히면 출제자 득점</h1>
+     <div class="pts"><div><b>1점</b><span>1차에서 아무도 못 맞힘</span></div><div><b>2점</b><span>2차에서도 못 맞힘</span></div><div><b>3점</b><span>3차까지 못 맞힘</span></div></div>
+     <p class="lead" style="margin-top:4vh">누군가 맞히면 맞힌 사람이 1점씩 얻고 그 출제자 차례는 끝납니다.<br>아무도 못 맞히면 출제자가 점수를 얻고 <b>다음 차 힌트</b>로 넘어갑니다(최대 3차).</p>`,
+    `<div class="kicker">진행 순서</div>
+     <h1>2라운드, 모두 한 번씩 <em>출제</em></h1>
+     <div class="steps">
+       <div class="step"><div class="n">1</div><div class="t">카드 고르기</div><div class="d">출제자가 5장 중 1장을 고른다</div></div>
+       <div class="step"><div class="n">2</div><div class="t">힌트</div><div class="d">최대 10개, ${w}점 이상이면 멈춤</div></div>
+       <div class="step"><div class="n">3</div><div class="t">맞히기</div><div class="d">5분 안에 적고 동시 공개</div></div>
+       <div class="step"><div class="n">4</div><div class="t">점수</div><div class="d">맞히면 +1, 아니면 다음 차로</div></div>
+     </div>
+     <p class="lead" style="margin-top:5vh">점수가 가장 높은 사람(팀)이 우승합니다. <span class="hot">시작해 볼까요?</span></p>`,
+  ];
+}
+
+function renderIntro() {
+  let el = $('#intro');
+  if (!intro.open) { el?.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'intro'; el.className = 'intro'; document.body.appendChild(el); }
+  const list = slides(), last = intro.i === list.length - 1;
+  el.innerHTML = `<div class="stage"><div class="slide ${intro.dir < 0 ? 'back' : ''}">${list[intro.i]}</div></div>
+    <footer>
+      <div class="dots">${list.map((_, k) => `<i data-k="${k}" class="${k === intro.i ? 'on' : ''}"></i>`).join('')}</div>
+      <span>← → 키 또는 화면 클릭으로 넘기기 · Esc 닫기</span>
+      <div class="nav">
+        <button class="btn" data-go="-1" ${intro.i === 0 ? 'disabled' : ''}>이전</button>
+        ${last ? `<button class="btn primary" data-close>${S.phase === 'setup' ? '게임 준비하기' : '게임으로 돌아가기'}</button>` : `<button class="btn primary" data-go="1">다음</button>`}
+        ${last ? '' : '<button class="btn" data-close>건너뛰기</button>'}
+      </div>
+    </footer>`;
+  $('.stage', el).onclick = (e) => go(e.clientX < innerWidth / 3 ? -1 : 1);
+  el.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(Number(b.dataset.go))));
+  el.querySelectorAll('[data-close]').forEach((b) => (b.onclick = closeIntro));
+  el.querySelectorAll('.dots i').forEach((d) => (d.onclick = () => { intro.dir = Number(d.dataset.k) >= intro.i ? 1 : -1; intro.i = Number(d.dataset.k); renderIntro(); }));
+}
+function go(d) {
+  const n = slides().length, next = intro.i + d;
+  if (next < 0) return;
+  if (next >= n) return closeIntro();
+  intro.i = next; intro.dir = d; renderIntro();
+}
+function openIntro() {
+  const v = Number($('#winAt')?.value); // 준비 화면에서 막 바꾼 기준 점수도 설명에 반영
+  if (S.phase === 'setup' && v) S.winAt = v;
+  intro = { open: true, i: 0, dir: 1 }; renderIntro();
+}
+function closeIntro() { intro.open = false; renderIntro(); $('#names')?.focus(); $('#hint')?.focus(); }
+document.addEventListener('keydown', (e) => {
+  if (!intro.open) return;
+  if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); go(1); }
+  else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(-1); }
+  else if (e.key === 'Escape') closeIntro();
+});
+
 function renderSide() {
   const side = $('#side');
   const inGame = S.phase !== 'setup';
@@ -301,8 +423,9 @@ function renderSide() {
     <div class="meta">
       점수: ${esc(info.model || '')} 채점 (${esc(info.embed || '')} 임베딩 점수 참고)<br>
       힌트 종료 ${S.winAt}점<br>
-      ${inGame ? '<a href="#" id="reset" style="color:var(--dim)">게임 초기화</a>' : ''}
+      <a href="#" id="openIntro" style="color:var(--dim)">게임 설명 보기</a>${inGame ? ' · <a href="#" id="reset" style="color:var(--dim)">게임 초기화</a>' : ''}
     </div>`;
+  $('#openIntro')?.addEventListener('click', (e) => { e.preventDefault(); openIntro(); });
   $('#reset')?.addEventListener('click', (e) => { e.preventDefault(); if (confirm('게임을 처음부터 다시 시작할까요?')) { stopTimer(); S = { ...fresh(), pool: S.pool, winAt: S.winAt, players: S.players.map((p) => ({ ...p, score: 0 })) }; render(); } });
   $('#tStart')?.addEventListener('click', () => (timer.id ? stopTimer() : startTimer()));
   $('#tReset')?.addEventListener('click', () => { stopTimer(); timer.left = GUESS_SECONDS; renderSide(); });
@@ -311,6 +434,7 @@ function renderSide() {
 /* ---------------- 동작 ---------------- */
 const bind = {
   setup() {
+    $('#howto').onclick = openIntro;
     $('#start').onclick = () => {
       const names = $('#names').value.split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
       if (names.length < 2) return alert('참가자를 2명 이상 적어 주세요.');
@@ -496,6 +620,7 @@ function stopTimer() { clearInterval(timer.id); timer.id = null; if (S.phase ===
 
 fetch('/api/info').then((r) => r.json()).then((j) => { info = j; renderSide(); }).catch(() => {});
 render();
+renderIntro();
 </script>
 </body>
 </html>
