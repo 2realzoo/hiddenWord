@@ -54,6 +54,7 @@
   .slot .bar i { display: block; height: 100%; background: var(--dim); width: 0; transition: width .8s cubic-bezier(.2,.8,.2,1); }
   .slot .word { font-size: 18px; font-weight: 700; margin-top: 10px; min-height: 24px; }
   .slot .word.masked { color: var(--dim); letter-spacing: .2em; }
+  .slot .embed { font-size: 12px; color: var(--dim); margin-top: 2px; }
   .slot.top { border-color: var(--hot); box-shadow: 0 0 0 1px var(--hot) inset; }
   .slot.top .bar i { background: var(--hot); }
   .slot.win { border-color: var(--accent); box-shadow: 0 0 24px rgba(232,67,58,.35); }
@@ -108,7 +109,7 @@
 </div>
 
 <script>
-const MAX_HINTS = 10, MAX_STAGE = 3, GUESS_SECONDS = 300, HAND = 5, DEFAULT_WIN_AT = 80;
+const MAX_HINTS = 10, MAX_STAGE = 3, GUESS_SECONDS = 300, HAND = 5, DEFAULT_WIN_AT = 90;
 // 미리 준비한 히든 워드 후보. 준비 화면에서 고칠 수 있다.
 const HANGUL = /^[가-힣]+$/; // 완성형 한글만 (자모만 있는 'ㅂㅂ', 영문 'qo' 등은 막음)
 const DEFAULT_POOL = `바다 커피 기차 병원 겨울 도서관 비행기 축구 생일 사과
@@ -143,7 +144,7 @@ async function api(target, words) {
 
 const setterName = () => S.players[S.setter]?.name ?? '';
 const stagePoints = () => S.stage * (S.doubleRound2 && S.round === 2 ? 2 : 1);
-const fmt = (n) => (n >= 100 ? '100' : n.toFixed(1));
+const fmt = (n) => (n >= 100 ? '100' : Number.isInteger(n) ? String(n) : n.toFixed(1));
 const norm = (w) => String(w).trim().replace(/\s+/g, '');
 
 // 힌트 단계가 끝났는지와 공개할 힌트
@@ -221,9 +222,10 @@ function slotHtml(h, i, st) {
   const isWin = st.win === h, isTop = st.top === h;
   const cls = ['slot', isWin ? 'win' : isTop ? 'top' : '', h.fresh ? 'new' : ''].join(' ');
   return `<div class="${cls}"><div class="no">#${i + 1}${isWin ? ' · 기준 도달' : isTop ? ' · 최고점' : ''}</div>
-    <div class="score" data-to="${h.score}">${h.fresh ? '0.0' : fmt(h.score)}</div>
+    <div class="score" data-to="${h.score}">${h.fresh ? '0' : fmt(h.score)}</div>
     <div class="bar"><i style="width:${h.fresh ? 0 : h.score}%" data-w="${h.score}"></i></div>
-    <div class="word">${esc(h.word)}</div></div>`;
+    <div class="word">${esc(h.word)}</div>
+    <div class="embed">임베딩 ${h.embed == null ? '-' : fmt(h.embed)}</div></div>`;
 }
 
 function viewHint() {
@@ -297,8 +299,8 @@ function renderSide() {
     ${S.phase === 'guess' && !S.guessResults ? `<div class="side-title">남은 시간</div><div class="timer ${timer.left <= 30 ? 'low' : ''}" id="timer">${Math.floor(timer.left / 60)}:${String(timer.left % 60).padStart(2, '0')}</div>
       <div class="row" style="justify-content:center"><button class="btn" id="tStart">${timer.id ? '일시정지' : '시작'}</button><button class="btn" id="tReset">초기화</button></div>` : ''}
     <div class="meta">
-      임베딩 ${esc(info.provider || '')} · ${esc(info.model || '')}<br>
-      점수 = 흔한 명사들과의 유사도 하위 ${Math.round((info.zeroPct ?? 0) * 100)}% 지점을 0점, 코사인 ${info.fullAt ?? ''}을 100점으로 환산 · 힌트 종료 ${S.winAt}점<br>
+      점수: ${esc(info.model || '')} 채점 (${esc(info.embed || '')} 임베딩 점수 참고)<br>
+      힌트 종료 ${S.winAt}점<br>
       ${inGame ? '<a href="#" id="reset" style="color:var(--dim)">게임 초기화</a>' : ''}
     </div>`;
   $('#reset')?.addEventListener('click', (e) => { e.preventDefault(); if (confirm('게임을 처음부터 다시 시작할까요?')) { stopTimer(); S = { ...fresh(), pool: S.pool, winAt: S.winAt, players: S.players.map((p) => ({ ...p, score: 0 })) }; render(); } });
@@ -309,14 +311,12 @@ function renderSide() {
 /* ---------------- 동작 ---------------- */
 const bind = {
   setup() {
-    $('#start').onclick = async () => {
+    $('#start').onclick = () => {
       const names = $('#names').value.split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
       if (names.length < 2) return alert('참가자를 2명 이상 적어 주세요.');
       const poolText = $('#pool').value;
       const pool = [...new Set(poolText.split(/[\s,]+/).map(norm).filter(Boolean))];
       if (pool.length < HAND * names.length) return alert(`후보 단어가 ${HAND * names.length}개 이상 필요합니다. 지금 ${pool.length}개입니다.`);
-      const unknown = await fetch('/api/known', { method: 'POST', body: JSON.stringify({ words: pool }) }).then((r) => r.json()).then((j) => j.unknown).catch(() => []);
-      if (unknown.length) return alert(`점수를 매길 수 없는 후보 단어가 있습니다: ${unknown.join(', ')}\n빼거나 다른 단어로 바꿔 주세요.`);
       const deck = shuffle(pool);
       const hands = names.map((_, i) => deck.slice(i * HAND, (i + 1) * HAND));
       const winAt = Math.min(100, Math.max(1, Number($('#winAt').value) || DEFAULT_WIN_AT));
@@ -356,8 +356,8 @@ const bind = {
         inp.disabled = true;
         try {
           const [r] = await api(S.hidden, [w]);
-          if (r.unknown) return flash(inp, `'${w}'은(는) 사전에 없는 단어입니다. 다른 단어를 써 주세요`);
-          S.hints.push({ word: w, score: r.score, cosine: r.cosine, fresh: true });
+          if (r.score == null) return flash(inp, '점수를 매기지 못했습니다. 다시 입력해 주세요');
+          S.hints.push({ word: w, score: r.score, embed: r.embed, fresh: true });
           render();
         } catch (e) { inp.disabled = false; flash(inp, '오류: ' + e.message); }
       };
@@ -435,7 +435,7 @@ function animateFresh() {
     requestAnimationFrame(() => (bar.style.width = bar.dataset.w + '%'));
     const step = (t) => {
       const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
-      sc.textContent = fmt(to * e);
+      sc.textContent = fmt(Number.isInteger(to) ? Math.round(to * e) : to * e);
       if (k < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
