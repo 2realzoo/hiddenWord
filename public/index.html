@@ -28,8 +28,12 @@
     background: #0b0d12; border: 1px solid var(--line); color: var(--text); border-radius: 10px;
     padding: 14px 16px; font-size: 20px; outline: none; min-width: 0;
   }
-  .masked-input { -webkit-text-security: disc; text-security: disc; }
-  .masked-input.peek { -webkit-text-security: none; text-security: none; }
+  /* 한글 조합 입력이 깨지지 않도록 글자는 투명하게 두고 위에 점을 그린다 (-webkit-text-security 는 IME 와 충돌) */
+  .mask-wrap { position: relative; display: flex; flex: 1; min-width: 0; }
+  .mask-wrap > input { flex: 1; width: 100%; color: transparent; caret-color: var(--text); }
+  .mask-wrap > input::placeholder { color: var(--dim); }
+  .mask-wrap > input::selection { color: transparent; }
+  .mask-dots { position: absolute; top: 50%; transform: translateY(-50%); pointer-events: none; letter-spacing: .12em; color: var(--text); white-space: nowrap; overflow: hidden; }
   input:focus { border-color: var(--accent); }
   .btn { background: #232937; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; cursor: pointer; font-weight: 600; }
   .btn:hover { border-color: var(--dim); }
@@ -69,6 +73,7 @@
   .guess { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
   .guess .name { font-weight: 700; }
   .guess input { font-size: 17px; padding: 10px 12px; }
+  .guess .mask-wrap { flex: none; }
   .guess .res { font-size: 15px; color: var(--dim); }
   .guess.correct { border-color: var(--ok); }
   .guess.correct .res { color: var(--ok); font-weight: 700; }
@@ -156,6 +161,7 @@ function render() {
   const views = { setup: viewSetup, secret: viewSecret, hint: viewHint, guess: viewGuess, turnEnd: viewTurnEnd, final: viewFinal };
   main.innerHTML = views[S.phase]();
   bind[S.phase]?.();
+  maskInputs();
   renderSide();
 }
 
@@ -343,7 +349,7 @@ const bind = {
       inp.focus();
       const send = async () => {
         const w = norm(inp.value);
-        if (!w) return;
+        if (!w || inp.disabled) return;
         if (S.hints.some((h) => h.word === w)) return flash(inp, '이미 낸 힌트입니다');
         if (w === S.hidden) return flash(inp, '히든 워드 자체는 힌트로 낼 수 없습니다');
         inp.disabled = true;
@@ -354,7 +360,7 @@ const bind = {
         } catch (e) { inp.disabled = false; flash(inp, '오류: ' + e.message); }
       };
       $('#send').onclick = send;
-      inp.onkeydown = (e) => e.key === 'Enter' && !e.isComposing && send();
+      onEnter(inp, send);
     }
     $('#stop') && ($('#stop').onclick = () => { S.hintsClosed = true; render(); });
     $('#undo') && ($('#undo').onclick = () => { S.hints.pop(); render(); });
@@ -438,6 +444,39 @@ function animateFresh() {
 
 function flash(inp, msg) {
   inp.value = ''; inp.placeholder = msg; inp.disabled = false; inp.focus();
+  inp.dispatchEvent(new Event('input'));
+}
+
+// 한글 조합 중에 Enter 를 누르면(맥 Chrome 은 isComposing=true) 조합이 끝난 뒤 제출한다
+function onEnter(inp, fn) {
+  inp.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (e.isComposing || e.keyCode === 229) inp.addEventListener('compositionend', () => setTimeout(fn), { once: true });
+    else fn();
+  });
+}
+
+// .masked-input 을 감싸 입력 글자 수만큼 점을 보여 준다
+function maskInputs() {
+  document.querySelectorAll('input.masked-input').forEach((inp) => {
+    const hadFocus = document.activeElement === inp;
+    const wrap = document.createElement('span');
+    wrap.className = 'mask-wrap';
+    inp.replaceWith(wrap);
+    wrap.appendChild(inp);
+    if (hadFocus) inp.focus();
+    const dots = document.createElement('span');
+    dots.className = 'mask-dots';
+    wrap.appendChild(dots);
+    const cs = getComputedStyle(inp);
+    dots.style.left = `calc(${cs.paddingLeft} + ${cs.borderLeftWidth})`;
+    dots.style.right = cs.paddingRight;
+    dots.style.fontSize = cs.fontSize;
+    const update = () => (dots.textContent = '●'.repeat([...inp.value].length));
+    ['input', 'compositionupdate', 'compositionend'].forEach((ev) => inp.addEventListener(ev, () => requestAnimationFrame(update)));
+    update();
+  });
 }
 
 function startTimer() {
