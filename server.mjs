@@ -17,6 +17,9 @@ const DATA = join(import.meta.dirname, 'data');
 // 코사인 값 자체는 단어마다 분포가 달라 감이 안 오지만, 순위는 "몇 번째로 가까운가"라 사람 감각과 잘 맞는다.
 const RANK_LINES = Number(process.env.RANK_LINES || 100000); // 빈도 상위 몇 줄을 순위 매기는 사전으로 쓸지
 
+// 조사·어미: 순위 사전에서 "사과를" 같은 형태를 빼고, 합성어 보정에서 "바다가" 같은 형태를 막는 데 쓴다
+const JOSA = new Set('을 를 이 가 은 는 의 에 에서 에게 로 으로 와 과 도 만 까지 부터 처럼 보다 이다 이나 나 랑 이랑 들 들이 들을 들의 들은 에는 에도 으로는 로는 과의 와의 이라 라 이라는 라는 인 한 하다 했다 하는 해 했 된 되는'.split(' '));
+
 const FT = (() => {
   if (!existsSync(join(DATA, 'ko.i8.bin'))) {
     console.error('data/ko.i8.bin 이 없습니다. README 의 "단어 벡터 준비"를 먼저 하세요.');
@@ -27,11 +30,10 @@ const FT = (() => {
   const vecs = new Int8Array(buf.buffer, buf.byteOffset, buf.byteLength);
   const index = new Map(vocab.map((w, i) => [w, i]));
   // "사과를", "겨울에" 처럼 조사가 붙은 형태는 순위 사전에서 뺀다 (앞부분이 더 흔한 단어로 사전에 있을 때만)
-  const JOSA = '을 를 이 가 은 는 의 에 에서 에게 로 으로 와 과 도 만 까지 부터 처럼 보다 이다 이나 나 랑 이랑 들 들이 들을 들의 들은 에는 에도 으로는 로는 과의 와의 이라 라 이라는 라는 인 한 하다 했다 하는 해 했 된 되는'.split(' ');
   const keep = [];
   for (let i = 0; i < Math.min(RANK_LINES, vocab.length); i++) {
     const w = vocab[i];
-    const inflected = JOSA.some((j) => w.length > j.length && w.endsWith(j) && index.get(w.slice(0, -j.length)) < i);
+    const inflected = [...JOSA].some((j) => w.length > j.length && w.endsWith(j) && index.get(w.slice(0, -j.length)) < i);
     if (!inflected) keep.push(i);
   }
   console.log(`fastText 단어 ${vocab.length}개 로드, 순위 사전 ${keep.length}개`);
@@ -68,6 +70,23 @@ function rankToScore(rank) {
     if (x <= x1) return Math.round((y0 + ((x - x0) / (x1 - x0)) * (y1 - y0)) * 10) / 10;
   }
   return 0;
+}
+
+// "역"(지하철), "공"(축구)처럼 짧고 뜻이 여럿인 단어는 벡터가 여러 문맥으로 흩어져 순위가 낮게 나온다.
+// 히든 워드와 붙인 합성어(지하철역, 축구공)가 사전에 있으면 그 합성어의 점수까지 올려 준다.
+// 이 보정만으로 힌트가 자동 종료되지는 않게 상한을 둔다.
+const COMPOUND_CAP = 94;
+function hintScore(target, word) {
+  const own = rankScore(target, word);
+  if (!own) return null;
+  let best = own;
+  for (const c of JOSA.has(word) ? [] : [target + word, word + target]) {
+    if (c === word || !FT.index.has(c)) continue;
+    const r = rankScore(target, c);
+    const boosted = r && Math.min(r.score, COMPOUND_CAP);
+    if (boosted > best.score) best = { rank: own.rank, score: boosted, compound: c };
+  }
+  return best;
 }
 
 // 사전에 없는 단어면 null
@@ -161,7 +180,7 @@ async function score({ target, words }) {
     return {
       results: words.map((word) => {
         if (word === target) return { word, score: 100, rank: 0, source: 'exact' };
-        const r = rankScore(target, word);
+        const r = hintScore(target, word);
         return r ? { word, ...r, source: 'rank' } : { word, score: null, source: 'unknown' };
       }),
     };
