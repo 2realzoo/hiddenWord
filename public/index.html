@@ -99,6 +99,18 @@
   .wcard:hover:not(:disabled) { transform: translateY(-4px); }
   .wcard.picked { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 24px rgba(232,67,58,.35); transform: translateY(-8px); }
   .wcard.used { opacity: .3; cursor: default; font-size: 14px; }
+  .wcard.face { background: #f4f1ea; color: #15171c; font-size: clamp(20px, 2.2vw, 30px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; word-break: keep-all; padding: 10px; }
+  .wcard.face.picked { background: #fff; color: var(--accent); box-shadow: 0 0 0 4px var(--accent), 0 0 30px rgba(232,67,58,.4); }
+  .wcard.face.used { background: #2a2f3a; color: var(--dim); text-decoration: line-through; font-size: 18px; }
+  .wcard.face small { font-size: 12px; text-decoration: none; }
+  .card.call { max-width: 760px; text-align: center; padding: 56px 40px; }
+  .card.call .label { color: var(--dim); letter-spacing: .2em; font-size: 14px; }
+  .card.call .who { font-size: 64px; font-weight: 900; margin: 12px 0 8px; }
+  .btn.big { font-size: 22px; padding: 16px 32px; margin-top: 18px; }
+  .choose-progress { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 28px; }
+  .choose-progress span { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); font-size: 14px; }
+  .choose-progress span.done { color: var(--ok); border-color: var(--ok); }
+  .choose-progress span.now { color: var(--text); border-color: var(--accent); }
   .peekword { font-size: 26px; font-weight: 800; color: var(--hot); min-width: 80px; }
 
   /* 게임 설명 슬라이드 */
@@ -128,6 +140,7 @@
   @keyframes grow { from { width: 0 !important; } }
   .intro .cards5 { display: flex; gap: 1.6vw; margin: 1vh 0 4vh; }
   .intro .cards5 div { width: clamp(70px, 8vw, 150px); aspect-ratio: 3/4; border-radius: 14px; border: 1px solid var(--line); background: repeating-linear-gradient(45deg, #1b2030 0 10px, #161a26 10px 20px); display: grid; place-items: center; font-size: clamp(28px, 3.5vw, 64px); font-weight: 900; color: var(--dim); }
+  .intro .cards5.face div { background: #f4f1ea; color: #15171c; font-size: clamp(16px, 1.8vw, 30px); }
   .intro .cards5 div.on { border-color: var(--accent); color: var(--accent); transform: translateY(-12px); box-shadow: 0 0 30px rgba(232,67,58,.35); }
   .intro .pts { display: flex; gap: 2vw; margin-top: 1vh; }
   .intro .pts div { flex: 1; text-align: center; border: 1px solid var(--line); border-radius: 18px; padding: 3vh 1vw; background: rgba(255,255,255,.03); }
@@ -167,7 +180,7 @@ function fresh() {
   return {
     phase: 'setup', players: [], round: 1, setter: 0, stage: 1,
     hidden: '', hints: [], pastStages: [], showWords: false, doubleRound2: false,
-    winAt: DEFAULT_WIN_AT, pool: DEFAULT_POOL, hands: [], used: [], pick: null,
+    winAt: DEFAULT_WIN_AT, pool: DEFAULT_POOL, hands: [], chosen: { 1: [], 2: [] }, chooser: 0, chooseView: 'call', pick: null,
     guesses: {}, extra: {}, guessResults: null, log: [], turnResult: null,
   };
 }
@@ -199,7 +212,8 @@ function hintState() {
 function render() {
   save();
   const main = $('#main');
-  const views = { setup: viewSetup, secret: viewSecret, hint: viewHint, guess: viewGuess, turnEnd: viewTurnEnd, final: viewFinal };
+  const views = { setup: viewSetup, choose: viewChoose, ready: viewReady, hint: viewHint, guess: viewGuess, turnEnd: viewTurnEnd, final: viewFinal };
+  if (!views[S.phase]) S.phase = 'setup'; // 예전 버전에서 저장된 단계
   main.innerHTML = views[S.phase]();
   bind[S.phase]?.();
   maskInputs();
@@ -218,7 +232,7 @@ function viewSetup() {
     <p class="hint-text">한 줄에 한 명, 또는 쉼표로 구분해 적으세요. 적은 순서대로 출제자가 됩니다.</p>
     <textarea id="names" rows="6" style="width:100%;background:#0b0d12;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:14px;font:inherit;font-size:18px">${esc(S.players.map((p) => p.name).join('\n'))}</textarea>
     <h2 style="margin-top:24px">히든 워드 후보</h2>
-    <p class="hint-text">빈칸이나 줄바꿈으로 구분합니다. 시작하면 각자 이 중에서 무작위로 ${HAND}장씩 뒤집힌 카드로 받습니다(겹치지 않게, 최소 ${HAND} × 인원 수 만큼 필요).</p>
+    <p class="hint-text">빈칸이나 줄바꿈으로 구분합니다. 시작하면 팀마다 이 중에서 무작위로 ${HAND}개씩 받습니다(겹치지 않게, 최소 ${HAND} × 인원 수 만큼 필요).</p>
     <textarea id="pool" rows="5" style="width:100%;background:#0b0d12;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:14px;font:inherit;font-size:16px">${esc(S.pool)}</textarea>
     <div style="margin:16px 0" class="row">
       <label class="check">힌트 종료 기준 <input type="number" id="winAt" value="${S.winAt}" min="50" max="100" style="width:80px;background:#0b0d12;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px"> 점 이상</label>
@@ -234,25 +248,53 @@ function viewSetup() {
   </div>`;
 }
 
-function viewSecret() {
-  const hand = S.hands[S.setter] || [];
-  const used = S.used[S.setter];
-  const cards = hand.map((_, k) => {
+// 라운드 시작 전에 팀을 한 팀씩 불러 히든 워드를 정한다 (이때는 화면을 TV 에 띄우지 않는다)
+function chooseProgress() {
+  return `<div class="choose-progress">${S.players.map((p, i) => {
+    const done = S.chosen[S.round][i] != null;
+    return `<span class="${done ? 'done' : i === S.chooser ? 'now' : ''}">${esc(p.name)} ${done ? '✓' : ''}</span>`;
+  }).join('')}</div>`;
+}
+
+function viewChoose() {
+  const who = esc(S.players[S.chooser].name);
+  if (S.chooseView === 'call') {
+    return `${header(`${S.round}라운드 히든 워드 정하기`)}
+    <div class="card call">
+      <div class="label">다음 차례</div>
+      <div class="who">${who}</div>
+      <p class="hint-text">${who} 팀을 불러 주세요. 버튼을 누르면 ${who} 팀의 단어 카드가 보입니다.</p>
+      <button class="btn primary big" id="showHand">${who} 카드 보기</button>
+      ${chooseProgress()}
+    </div>`;
+  }
+  const hand = S.hands[S.chooser] || [];
+  const used = S.round === 2 ? S.chosen[1][S.chooser] : null;
+  const cards = hand.map((w, k) => {
     const isUsed = used === k, isPick = S.pick === k;
-    return `<button class="wcard ${isUsed ? 'used' : ''} ${isPick ? 'picked' : ''}" data-k="${k}" ${isUsed ? 'disabled' : ''}>${isUsed ? '1라운드 사용' : '?'}</button>`;
+    return `<button class="wcard face ${isUsed ? 'used' : ''} ${isPick ? 'picked' : ''}" data-k="${k}" ${isUsed ? 'disabled' : ''}>${esc(w)}${isUsed ? '<small>1라운드 사용</small>' : ''}</button>`;
   }).join('');
-  return `${header(`${S.round}라운드 <small>출제자 ${esc(setterName())}</small>`)}
-  <div class="card" style="max-width:820px">
-    <h2>${esc(setterName())} 님, 카드 한 장을 고르세요</h2>
-    <p class="hint-text">카드는 뒤집혀 있습니다. 한 장을 고른 뒤 <b>단어 확인</b> 버튼을 누르고 있는 동안만 단어가 보입니다. 다른 사람은 화면을 보지 마세요.</p>
+  return `${header(`${S.round}라운드 히든 워드 정하기 <small>${who}</small>`)}
+  <div class="card" style="max-width:980px">
+    <h2>${who}, 히든 워드로 쓸 단어 하나를 고르세요</h2>
+    <p class="hint-text">${S.round === 1 ? '나머지 단어는 2라운드에 씁니다.' : '1라운드에 쓴 단어는 고를 수 없습니다.'} 고른 단어는 내 출제 차례가 올 때까지 가려집니다.</p>
     <div class="wcards">${cards}</div>
     <div class="row" style="margin-top:18px">
       <button class="btn" id="randPick">무작위로 고르기</button>
-      <button class="btn" id="peek" ${S.pick == null ? 'disabled' : ''}>단어 확인 (누르고 있기)</button>
-      <span id="peekWord" class="peekword"></span>
       <span style="flex:1"></span>
-      <button class="btn primary" id="lock" ${S.pick == null ? 'disabled' : ''}>이 카드로 확정</button>
+      <button class="btn primary" id="lock" ${S.pick == null ? 'disabled' : ''}>${S.pick == null ? '단어를 고르세요' : `'${esc(hand[S.pick])}'(으)로 확정`}</button>
     </div>
+  </div>`;
+}
+
+function viewReady() {
+  return `${header(`${S.round}라운드 준비 완료`)}
+  <div class="card call">
+    <div class="label">모든 팀이 히든 워드를 정했습니다</div>
+    <div class="who">이제 TV에 화면을 띄우세요</div>
+    <p class="hint-text">${esc(S.players[0].name)}부터 차례로 출제합니다.</p>
+    <button class="btn primary big" id="startRound">${esc(S.players[0].name)} 출제 시작</button>
+    ${chooseProgress()}
   </div>`;
 }
 
@@ -316,7 +358,7 @@ function viewTurnEnd() {
     <div class="word">${esc(S.hidden)}</div>
     <p class="hint-text">${esc(t)}</p>
     <div class="chips" style="justify-content:center;display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 26px">${S.allHints.map((h) => `<span class="chip">${h.stage}차 ${esc(h.word)}<b>${fmt(h.score)}</b></span>`).join('')}</div>
-    <button class="btn primary" id="nextTurn">${isLastTurn() ? (S.round === 1 ? '2라운드 시작' : '최종 결과') : '다음 출제자'}</button>
+    <button class="btn primary" id="nextTurn">${isLastTurn() ? (S.round === 1 ? '2라운드 히든 워드 정하기' : '최종 결과') : `${esc(S.players[S.setter + 1].name)} 출제 시작`}</button>
   </div>`;
 }
 
@@ -336,10 +378,10 @@ function slides() {
     `<div class="kicker">LABQ WORKSHOP</div>
      <h1>히든 <em>워드</em></h1>
      <p class="lead">내 단어는 <b>숨기고</b>, 남의 단어는 <b>맞히는</b> 단어 추리 게임.<br>힌트를 낼 때마다 AI가 정답과 얼마나 가까운지 <span class="hot">0~100점</span>으로 바로 알려 줍니다.</p>`,
-    `<div class="kicker">STEP 1 · 단어 고르기</div>
-     <h1>카드 5장 중 <em>1장</em></h1>
-     <div class="cards5"><div>?</div><div class="on">?</div><div>?</div><div>?</div><div>?</div></div>
-     <p class="lead">각자 뒤집힌 단어 카드 5장을 받습니다. 출제 차례가 되면 한 장을 골라 <b>히든 워드</b>로 정합니다.<br>2라운드에서는 남은 4장 중에서 고릅니다. 다른 사람이 보지 않게!</p>`,
+    `<div class="kicker">STEP 1 · 단어 정하기</div>
+     <h1>단어 5개 중 <em>1개</em></h1>
+     <div class="cards5 face"><div>바다</div><div class="on">커피</div><div>기차</div><div>병원</div><div>겨울</div></div>
+     <p class="lead">팀마다 단어 5개를 받습니다. 라운드를 시작하기 전에 <b>한 팀씩 불러</b> 그중 하나를 <b>히든 워드</b>로 정합니다.<br>모든 팀이 정하면 화면을 TV에 띄우고 진행합니다. 2라운드는 남은 4개 중에서 고릅니다.</p>`,
     `<div class="kicker">STEP 2 · 힌트</div>
      <h1>힌트는 최대 <em>10개</em></h1>
      <p class="lead">출제자는 히든 워드와 관련된 한글 단어를 하나씩 힌트로 냅니다.<br>힌트를 내면 <b>힌트 단어와 점수</b>가 바로 화면에 뜹니다.<br>점수는 AI(GPT)가 <b>단어 벡터 점수를 참고해</b> 사람이 떠올리는 정도로 매깁니다.</p>`,
@@ -362,9 +404,9 @@ function slides() {
      <div class="pts"><div><b>1점</b><span>1차에서 아무도 못 맞힘</span></div><div><b>2점</b><span>2차에서도 못 맞힘</span></div><div><b>3점</b><span>3차까지 못 맞힘</span></div></div>
      <p class="lead" style="margin-top:4vh">누군가 맞히면 맞힌 사람이 1점씩 얻고 그 출제자 차례는 끝납니다.<br>아무도 못 맞히면 출제자가 점수를 얻고 <b>다음 차 힌트</b>로 넘어갑니다(최대 3차).</p>`,
     `<div class="kicker">진행 순서</div>
-     <h1>2라운드, 모두 한 번씩 <em>출제</em></h1>
+     <h1>2라운드, 팀마다 한 번씩 <em>출제</em></h1>
      <div class="steps">
-       <div class="step"><div class="n">1</div><div class="t">카드 고르기</div><div class="d">출제자가 5장 중 1장을 고른다</div></div>
+       <div class="step"><div class="n">1</div><div class="t">단어 정하기</div><div class="d">라운드 전에 팀마다 따로 5개 중 1개</div></div>
        <div class="step"><div class="n">2</div><div class="t">힌트</div><div class="d">최대 10개, ${w}점 이상이면 멈춤</div></div>
        <div class="step"><div class="n">3</div><div class="t">맞히기</div><div class="d">5분 안에 적고 동시 공개</div></div>
        <div class="step"><div class="n">4</div><div class="t">점수</div><div class="d">맞히면 +1, 아니면 다음 차로</div></div>
@@ -417,7 +459,7 @@ function renderSide() {
   const inGame = S.phase !== 'setup';
   side.innerHTML = `
     <div class="side-title">점수</div>
-    <div class="players">${S.players.map((p, i) => `<div class="player ${inGame && i === S.setter && S.phase !== 'final' ? 'setter' : ''}"><span>${esc(p.name)}${inGame && i === S.setter && S.phase !== 'final' ? ' · 출제' : ''}</span><span class="pts">${p.score}</span></div>`).join('') || '<span class="hint-text">참가자를 등록하세요</span>'}</div>
+    <div class="players">${S.players.map((p, i) => `<div class="player ${['hint', 'guess', 'turnEnd'].includes(S.phase) && i === S.setter ? 'setter' : ''}"><span>${esc(p.name)}${['hint', 'guess', 'turnEnd'].includes(S.phase) && i === S.setter ? ' · 출제' : ''}</span><span class="pts">${p.score}</span></div>`).join('') || '<span class="hint-text">참가자를 등록하세요</span>'}</div>
     ${S.phase === 'guess' && !S.guessResults ? `<div class="side-title">남은 시간</div><div class="timer ${timer.left <= 30 ? 'low' : ''}" id="timer">${Math.floor(timer.left / 60)}:${String(timer.left % 60).padStart(2, '0')}</div>
       <div class="row" style="justify-content:center"><button class="btn" id="tStart">${timer.id ? '일시정지' : '시작'}</button><button class="btn" id="tReset">초기화</button></div>` : ''}
     <div class="meta">
@@ -444,28 +486,37 @@ const bind = {
       const deck = shuffle(pool);
       const hands = names.map((_, i) => deck.slice(i * HAND, (i + 1) * HAND));
       const winAt = Math.min(100, Math.max(1, Number($('#winAt').value) || DEFAULT_WIN_AT));
-      S = { ...fresh(), players: names.map((name) => ({ name, score: 0 })), doubleRound2: $('#dbl').checked, pool: poolText, winAt, hands, used: names.map(() => null), phase: 'secret' };
+      S = { ...fresh(), players: names.map((name) => ({ name, score: 0 })), doubleRound2: $('#dbl').checked, pool: poolText, winAt, hands, phase: 'choose', chooser: 0, chooseView: 'call' };
       render();
     };
   },
-  secret() {
-    const hand = S.hands[S.setter];
+  choose() {
+    if (S.chooseView === 'call') {
+      $('#showHand').onclick = () => { S.chooseView = 'pick'; S.pick = null; render(); };
+      return;
+    }
+    const hand = S.hands[S.chooser];
+    const used = S.round === 2 ? S.chosen[1][S.chooser] : null;
     document.querySelectorAll('.wcard[data-k]').forEach((el) => (el.onclick = () => { S.pick = Number(el.dataset.k); render(); }));
     $('#randPick').onclick = () => {
-      const free = hand.map((_, k) => k).filter((k) => k !== S.used[S.setter]);
+      const free = hand.map((_, k) => k).filter((k) => k !== used);
       S.pick = free[Math.floor(Math.random() * free.length)];
       render();
     };
-    const pw = $('#peekWord'), show = () => (pw.textContent = hand[S.pick]), hide = () => (pw.textContent = '');
-    $('#peek').onmousedown = show; $('#peek').ontouchstart = show;
-    $('#peek').onmouseup = $('#peek').onmouseleave = $('#peek').ontouchend = hide;
     $('#lock').onclick = () => {
       if (S.pick == null) return;
-      if (S.round === 1) S.used[S.setter] = S.pick;
-      Object.assign(S, { hidden: hand[S.pick], pick: null, hints: [], pastStages: [], allHints: [], stage: 1, hintsClosed: false, phase: 'hint' });
+      S.chosen[S.round][S.chooser] = S.pick;
+      S.pick = null;
+      S.chooser += 1;
+      if (S.chooser >= S.players.length) S.phase = 'ready';
+      else S.chooseView = 'call';
       render();
     };
   },
+  ready() {
+    $('#startRound').onclick = () => startTurn(0);
+  },
+
   hint() {
     animateFresh();
     const inp = $('#hint');
@@ -540,9 +591,9 @@ const bind = {
   turnEnd() {
     $('#nextTurn').onclick = () => {
       if (isLastTurn()) {
-        if (S.round === 1) Object.assign(S, { round: 2, setter: 0, phase: 'secret' });
+        if (S.round === 1) Object.assign(S, { round: 2, setter: 0, phase: 'choose', chooser: 0, chooseView: 'call', pick: null });
         else S.phase = 'final';
-      } else Object.assign(S, { setter: S.setter + 1, phase: 'secret' });
+      } else return startTurn(S.setter + 1);
       render();
     };
   },
@@ -550,6 +601,11 @@ const bind = {
 };
 
 function shuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function startTurn(i) {
+  const k = S.chosen[S.round][i];
+  Object.assign(S, { setter: i, hidden: S.hands[i][k], hints: [], pastStages: [], allHints: [], stage: 1, hintsClosed: false, phase: 'hint' });
+  render();
+}
 const isLastTurn = () => S.setter >= S.players.length - 1;
 
 function animateFresh() {
