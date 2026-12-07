@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 
 const PORT = Number(process.env.PORT || 3000);
 const CHAT_MODEL = process.env.OPENAI_CHAT_MODEL || 'gpt-5-mini';
-const REASONING = process.env.OPENAI_REASONING || 'low'; // minimal 은 빠르지만 연상(사과-백설공주)을 0점으로 매겼다
+const REASONING = process.env.OPENAI_REASONING || 'minimal'; // 힌트당 약 1.1초. low 는 1.8초에 정확도 차이 없음 (README 참고)
 const DATA = join(import.meta.dirname, 'data');
 
 /* ---------------- 임베딩 참고 점수 (fastText) ---------------- */
