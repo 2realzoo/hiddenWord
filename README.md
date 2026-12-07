@@ -5,10 +5,17 @@
 ## 실행
 
 ```bash
-ollama serve &          # 이미 떠 있으면 생략
-ollama pull bge-m3      # 처음 한 번
 npm start               # http://localhost:3000
 ```
+
+### 단어 벡터 준비 (처음 한 번)
+
+```bash
+curl -O https://dl.fbaipublicfiles.com/fasttext/vectors-crawl/cc.ko.300.vec.gz   # 1.27GB
+node scripts/build-vectors.mjs cc.ko.300.vec.gz      # data/ 에 한글 단어 약 40만 개, 120MB
+```
+
+`data/` 는 커밋하지 않는다.
 
 외부 npm 패키지는 없다. Node 22 이상.
 
@@ -17,10 +24,10 @@ npm start               # http://localhost:3000
 | 이름 | 기본값 | 설명 |
 | --- | --- | --- |
 | `PORT` | 3000 | |
-| `EMBED_PROVIDER` | `ollama` | `openai` 로 바꾸면 `OPENAI_API_KEY` 사용 |
+| `EMBED_PROVIDER` | `fasttext` | `ollama`(bge-m3) 나 `openai`(`OPENAI_API_KEY` 필요)로 바꿀 수 있다 |
 | `OLLAMA_MODEL` | `bge-m3` | |
 | `OPENAI_MODEL` | `text-embedding-3-large` | |
-| `FULL_AT` | `0.92` | 이 코사인 값을 100점으로 본다 |
+| `FULL_AT` | fasttext 0.6, ollama 0.92, openai 0.8 | 이 코사인 값을 100점으로 본다 |
 | `ZERO_PCT` | `0.25` | 흔한 명사들과의 유사도 중 이 분위수를 0점으로 본다 |
 
 ## 점수 환산
@@ -28,16 +35,20 @@ npm start               # http://localhost:3000
 히든 워드와 흔한 명사 40개의 코사인 유사도 하위 25% 지점을 0점, `FULL_AT` 을 100점으로 놓고 선형 환산한다. 히든 워드와 똑같으면 100점.
 같은 단어는 벡터를 캐시하므로 같은 단어 쌍은 늘 같은 점수가 나온다.
 
-### 모델을 bge-m3 로 고른 이유 (2026-12-07 측정)
+### 모델 고른 과정 (2026-12-07 측정)
 
-| 쌍 | OpenAI 3-small | OpenAI 3-large | bge-m3 |
-| --- | --- | --- | --- |
-| 사과-과일 | 0.32 | 0.35 | 0.57 |
-| 사과-자동차 | 0.27 | 0.27 | 0.47 |
-| 바다-해변 | - | - | 0.79 |
-| 바다-나무 | 0.45 | 0.38 | 0.59 |
+히든 워드 8개마다 누구나 떠올릴 연상어 10개와 무관한 단어 20개를 두고, 연상어를 무관한 단어보다 높게 보는 정도(AUC, 1이 완벽)를 쟀다.
 
-OpenAI 임베딩은 한국어 단어 하나를 넣었을 때 관련 단어와 무관한 단어의 차이가 거의 없었다. bge-m3 는 차이가 분명하고, 로컬이라 워크샵 현장 네트워크와 비용에 묶이지 않는다.
+| 방식 | 평균 AUC | 사과 |
+| --- | --- | --- |
+| bge-m3 (Ollama) | 0.786 | 0.37 |
+| OpenAI text-embedding-3-large | 0.823 | 0.52 |
+| Qwen3-Embedding-0.6B | 0.782 | 0.61 |
+| **fastText cc.ko.300** | **0.928** | **0.81** |
+| (참고) gpt-5-mini 채점 | 0.996 | 1.00 |
+
+문장 검색용 임베딩 모델은 단어 하나끼리의 연상을 잘 못 잡는다. 단어 벡터(fastText)가 이 게임에 맞는다.
+사전(한글 단어 약 40만 개)에 없는 단어는 점수를 못 매기므로 힌트로 받지 않고, 게임 시작 때 후보 단어도 사전에 있는지 확인한다.
 
 ## 워크샵용으로 바꾼 점
 

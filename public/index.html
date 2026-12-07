@@ -309,12 +309,14 @@ function renderSide() {
 /* ---------------- 동작 ---------------- */
 const bind = {
   setup() {
-    $('#start').onclick = () => {
+    $('#start').onclick = async () => {
       const names = $('#names').value.split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
       if (names.length < 2) return alert('참가자를 2명 이상 적어 주세요.');
       const poolText = $('#pool').value;
       const pool = [...new Set(poolText.split(/[\s,]+/).map(norm).filter(Boolean))];
       if (pool.length < HAND * names.length) return alert(`후보 단어가 ${HAND * names.length}개 이상 필요합니다. 지금 ${pool.length}개입니다.`);
+      const unknown = await fetch('/api/known', { method: 'POST', body: JSON.stringify({ words: pool }) }).then((r) => r.json()).then((j) => j.unknown).catch(() => []);
+      if (unknown.length) return alert(`점수를 매길 수 없는 후보 단어가 있습니다: ${unknown.join(', ')}\n빼거나 다른 단어로 바꿔 주세요.`);
       const deck = shuffle(pool);
       const hands = names.map((_, i) => deck.slice(i * HAND, (i + 1) * HAND));
       const winAt = Math.min(100, Math.max(1, Number($('#winAt').value) || DEFAULT_WIN_AT));
@@ -354,6 +356,7 @@ const bind = {
         inp.disabled = true;
         try {
           const [r] = await api(S.hidden, [w]);
+          if (r.unknown) return flash(inp, `'${w}'은(는) 사전에 없는 단어입니다. 다른 단어를 써 주세요`);
           S.hints.push({ word: w, score: r.score, cosine: r.cosine, fresh: true });
           render();
         } catch (e) { inp.disabled = false; flash(inp, '오류: ' + e.message); }
@@ -436,6 +439,7 @@ function animateFresh() {
       if (k < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
+    setTimeout(() => (sc.textContent = fmt(to)), dur + 100); // 탭이 가려져 애니메이션이 멈춰도 최종값은 정확히
   });
   S.hints.forEach((h) => (h.fresh = false));
   save();
