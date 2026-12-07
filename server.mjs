@@ -59,8 +59,8 @@ function sortedSims(t) {
   return sortedCache.get(t);
 }
 
-// 순위 → 점수: 1위 99, 10위 93, 100위 80, 1000위 55, 10000위 20, 약 6만 위 0. 그 사이는 log10(순위)로 잇는다
-const KNOTS = [[0, 99], [1, 93], [2, 80], [3, 55], [4, 20], [4.8, 0]];
+// 순위 → 점수: 1위 99, 10위 96, 100위 90, 1000위 65, 10000위 30, 약 6만 위 0. 그 사이는 log10(순위)로 잇는다
+const KNOTS = [[0, 99], [1, 96], [2, 90], [3, 65], [4, 30], [4.8, 0]];
 function rankToScore(rank) {
   const x = Math.log10(rank);
   for (let k = 1; k < KNOTS.length; k++) {
