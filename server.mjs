@@ -1,22 +1,21 @@
 // 히든워드 서버: 정적 화면 + 유사도 점수 API (외부 패키지 없음)
-// 점수 = fastText 임베딩 점수를 참고값으로 넣어 GPT 가 매긴 0~100점. 같은 단어 쌍은 처음 매긴 점수를 계속 쓴다.
+// 점수 = fastText 사전에서 히든 워드와 몇 번째로 가까운지(순위)를 0~100점으로 바꾼 값. SCORER=gpt 면 그 점수를 참고해 GPT 가 매긴다.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 
 const PORT = Number(process.env.PORT || 3000);
+const SCORER = process.env.SCORER || 'rank'; // rank: fastText 순위 (즉시) | gpt: 순위 점수를 참고해 GPT 가 채점 (약 1초)
 const CHAT_MODEL = process.env.OPENAI_CHAT_MODEL || 'gpt-5-mini';
 const REASONING = process.env.OPENAI_REASONING || 'minimal'; // 힌트당 약 1.1초. low 는 1.8초에 정확도 차이 없음 (README 참고)
 const DATA = join(import.meta.dirname, 'data');
 
-/* ---------------- 임베딩 참고 점수 (fastText) ---------------- */
+/* ---------------- 순위 점수 (fastText, 꼬맨틀과 같은 벡터) ---------------- */
 
-// 환산: 히든 워드와 흔한 명사들의 유사도 하위 ZERO_PCT 지점을 0점, 코사인 FULL_AT 을 100점으로 둔다.
-const FULL_AT = Number(process.env.FULL_AT || 0.6);
-const ZERO_PCT = Number(process.env.ZERO_PCT || 0.25);
-const ANCHORS = `책상 구름 연필 기차 우유 시계 가방 고양이 의자 우산 바람 신발 편지 거울 시장 병원 계단 모자 비누 지도
-축구 냉장고 피아노 달력 창문 소금 공원 열쇠 버스 양말 학교 전화 숲 눈사람 커피 사진 침대 노래 도서관 거미`.split(/\s+/);
+// 히든 워드와 사전 단어 전체의 코사인 유사도를 구해, 힌트가 몇 위인지로 점수를 낸다.
+// 코사인 값 자체는 단어마다 분포가 달라 감이 안 오지만, 순위는 "몇 번째로 가까운가"라 사람 감각과 잘 맞는다.
+const RANK_LINES = Number(process.env.RANK_LINES || 100000); // 빈도 상위 몇 줄을 순위 매기는 사전으로 쓸지
 
 const FT = (() => {
   if (!existsSync(join(DATA, 'ko.i8.bin'))) {
@@ -26,35 +25,60 @@ const FT = (() => {
   const vocab = readFileSync(join(DATA, 'ko.vocab.txt'), 'utf8').split('\n');
   const buf = readFileSync(join(DATA, 'ko.i8.bin'));
   const vecs = new Int8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-  console.log(`fastText 단어 ${vocab.length}개 로드`);
-  return { index: new Map(vocab.map((w, i) => [w, i])), vecs, dim: 300 };
+  const index = new Map(vocab.map((w, i) => [w, i]));
+  // "사과를", "겨울에" 처럼 조사가 붙은 형태는 순위 사전에서 뺀다 (앞부분이 더 흔한 단어로 사전에 있을 때만)
+  const JOSA = '을 를 이 가 은 는 의 에 에서 에게 로 으로 와 과 도 만 까지 부터 처럼 보다 이다 이나 나 랑 이랑 들 들이 들을 들의 들은 에는 에도 으로는 로는 과의 와의 이라 라 이라는 라는 인 한 하다 했다 하는 해 했 된 되는'.split(' ');
+  const keep = [];
+  for (let i = 0; i < Math.min(RANK_LINES, vocab.length); i++) {
+    const w = vocab[i];
+    const inflected = JOSA.some((j) => w.length > j.length && w.endsWith(j) && index.get(w.slice(0, -j.length)) < i);
+    if (!inflected) keep.push(i);
+  }
+  console.log(`fastText 단어 ${vocab.length}개 로드, 순위 사전 ${keep.length}개`);
+  return { index, vecs, dim: 300, keep: Int32Array.from(keep) };
 })();
 
-function vec(w) {
-  const i = FT.index.get(w);
-  if (i === undefined) return null;
-  const v = FT.vecs.subarray(i * FT.dim, (i + 1) * FT.dim);
-  const n = Math.hypot(...v);
-  return Array.from(v, (x) => x / n);
+const norms = new Float32Array(FT.index.size);
+function dot(a, b) {
+  const v = FT.vecs, oa = a * FT.dim, ob = b * FT.dim;
+  let s = 0;
+  for (let k = 0; k < FT.dim; k++) s += v[oa + k] * v[ob + k];
+  return s;
 }
-const cos = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+const norm = (i) => norms[i] || (norms[i] = Math.sqrt(dot(i, i)));
+const cosIdx = (a, b) => dot(a, b) / (norm(a) * norm(b));
 
-const baseCache = new Map();
-function baseline(target, t) {
-  if (!baseCache.has(target)) {
-    const sims = ANCHORS.filter((w) => w !== target).map(vec).filter(Boolean).map((v) => cos(t, v)).sort((a, b) => a - b);
-    baseCache.set(target, sims[Math.floor((sims.length - 1) * ZERO_PCT)]);
+// 히든 워드별로 사전 전체와의 유사도를 정렬해 둔다 (한 번에 약 20~30ms)
+const sortedCache = new Map();
+function sortedSims(t) {
+  if (!sortedCache.has(t)) {
+    const sims = new Float32Array(FT.keep.length);
+    FT.keep.forEach((i, k) => (sims[k] = i === t ? -2 : cosIdx(t, i))); // 히든 워드 자신은 순위에서 뺀다
+    sortedCache.set(t, sims.sort());
   }
-  return baseCache.get(target);
+  return sortedCache.get(t);
+}
+
+// 순위 → 점수: 1위 99, 10위 90, 100위 70, 1000위 40, 10000위 10, 그 사이는 log10(순위)로 잇는다
+const KNOTS = [[0, 99], [1, 90], [2, 70], [3, 40], [4, 10], [4.8, 0]];
+function rankToScore(rank) {
+  const x = Math.log10(rank);
+  for (let k = 1; k < KNOTS.length; k++) {
+    const [x0, y0] = KNOTS[k - 1], [x1, y1] = KNOTS[k];
+    if (x <= x1) return Math.round((y0 + ((x - x0) / (x1 - x0)) * (y1 - y0)) * 10) / 10;
+  }
+  return 0;
 }
 
 // 사전에 없는 단어면 null
-function embedScore(target, word) {
-  const t = vec(target), w = vec(word);
-  if (!t || !w) return null;
-  const base = baseline(target, t);
-  const s = ((cos(t, w) - base) / (FULL_AT - base)) * 100;
-  return Math.round(Math.max(0, Math.min(99.9, s)) * 10) / 10;
+function rankScore(target, word) {
+  const t = FT.index.get(target), w = FT.index.get(word);
+  if (t === undefined || w === undefined) return null;
+  const sims = sortedSims(t), s = cosIdx(t, w);
+  let lo = 0, hi = sims.length; // s 보다 큰 값의 개수 + 1 = 순위
+  while (lo < hi) { const m = (lo + hi) >> 1; if (sims[m] <= s) lo = m + 1; else hi = m; }
+  const rank = sims.length - lo + 1;
+  return { rank, score: rankToScore(rank) };
 }
 
 /* ---------------- GPT 채점 ---------------- */
@@ -72,7 +96,7 @@ const SYSTEM = `너는 한국어 단어 연상 게임 '히든 워드'의 채점�
 - 0~9: 무관
 
 히든 워드에 뜻이 여럿이면 그 힌트와 가장 잘 이어지는 뜻을 기준으로 한다.
-'임베딩'은 한국어 단어 벡터(fastText)로 잰 참고 점수다. 글에서 함께 쓰이는 정도를 반영하지만 이야기, 인물, 브랜드 같은 상식적 연상은 낮게 나오므로 참고만 하고, 최종 판단은 사람들이 실제로 떠올리는 정도로 한다.`;
+'임베딩'은 한국어 단어 벡터(fastText)에서 히든 워드와 가까운 순위로 낸 참고 점수다. 글에서 함께 쓰이는 정도를 반영하지만 이야기, 인물, 브랜드 같은 상식적 연상은 낮게 나오므로 참고만 하고, 최종 판단은 사람들이 실제로 떠올리는 정도로 한다.`;
 
 const SCHEMA = {
   name: 'scores',
@@ -133,12 +157,21 @@ async function score({ target, words }) {
   target = clean(target);
   words = [...new Set((words || []).map(clean).filter(Boolean))];
   if (!target || !words.length) throw Object.assign(new Error('target 과 words 가 필요합니다'), { status: 400 });
+  if (SCORER === 'rank') {
+    return {
+      results: words.map((word) => {
+        if (word === target) return { word, score: 100, rank: 0, source: 'exact' };
+        const r = rankScore(target, word);
+        return r ? { word, ...r, source: 'rank' } : { word, score: null, source: 'unknown' };
+      }),
+    };
+  }
 
   // 같은 쌍을 동시에 두 번 요청해도 GPT 는 한 번만 부른다
   const todo = words.filter((w) => w !== target && !cache.has(key(target, w)) && !inflight.has(key(target, w)));
   if (todo.length) {
     const job = (async () => {
-      const items = todo.map((word) => ({ word, embed: embedScore(target, word) }));
+      const items = todo.map((word) => ({ word, embed: rankScore(target, word)?.score ?? null }));
       try {
         const m = await llmScores(target, items);
         for (const it of items) {
@@ -184,7 +217,7 @@ http
       }
       if (req.url === '/api/info') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({ model: CHAT_MODEL, embed: 'fastText cc.ko.300' }));
+        return res.end(JSON.stringify({ scorer: SCORER, model: SCORER === 'gpt' ? CHAT_MODEL : null, embed: 'fastText cc.ko.300' }));
       }
       const path = req.url === '/' ? '/index.html' : req.url.split('?')[0];
       if (path.includes('..')) throw Object.assign(new Error('bad path'), { status: 400 });
@@ -198,4 +231,4 @@ http
       res.end(JSON.stringify({ error: e.message }));
     }
   })
-  .listen(PORT, () => console.log(`히든워드: http://localhost:${PORT}  (채점 ${CHAT_MODEL}, 참고 fastText)`));
+  .listen(PORT, () => console.log(`히든워드: http://localhost:${PORT}  (채점 ${SCORER === 'gpt' ? CHAT_MODEL + ' + fastText 참고' : 'fastText 순위'})`));

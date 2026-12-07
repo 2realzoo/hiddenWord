@@ -471,15 +471,17 @@ function slides() {
      <p class="lead">팀마다 단어 5개를 받습니다. 라운드를 시작하기 전에 <b>한 팀씩 불러</b> 그중 하나를 <b>히든 워드</b>로 정합니다.<br>모든 팀이 정하면 화면을 TV에 띄우고 진행합니다. 2라운드는 남은 4개 중에서 고릅니다.</p>`,
     `<div class="kicker">STEP 2 · 힌트</div>
      <h1>힌트는 최대 <em>10개</em></h1>
-     <p class="lead">출제자는 히든 워드와 관련된 한글 단어를 하나씩 힌트로 냅니다.<br>힌트를 내면 <b>힌트 단어와 점수</b>가 바로 화면에 뜹니다.<br>점수는 AI(GPT)가 <b>단어 벡터 점수를 참고해</b> 사람이 떠올리는 정도로 매깁니다.</p>`,
-    `<div class="kicker">점수 예시 · 히든 워드가 '기차'라면</div>
+     <p class="lead">출제자는 히든 워드와 관련된 한글 단어를 하나씩 힌트로 냅니다.<br>힌트를 내면 <b>힌트 단어와 점수</b>가 바로 화면에 뜹니다.<br>점수는 AI 단어 벡터로 잽니다. 단어 약 6만 개 중에서 힌트가 히든 워드와 <b>몇 번째로 가까운지</b>를 점수로 바꿉니다.</p>`,
+    `<div class="kicker">점수 예시 · 히든 워드가 '지하철'이라면</div>
      <h1>점수가 높을수록 <em>정답 근처</em></h1>
      <div class="demo">
-       <div class="r hi"><span>열차</span><div class="bar"><i style="width:99%"></i></div><span class="v">99</span></div>
-       <div class="r"><span>철도</span><div class="bar"><i style="width:80%"></i></div><span class="v">80</span></div>
-       <div class="r"><span>연필</span><div class="bar"><i style="width:20%"></i></div><span class="v">20</span></div>
-       <div class="r"><span>고양이</span><div class="bar"><i style="width:0%"></i></div><span class="v">0</span></div>
-     </div>`,
+       <div class="r hi"><span>대중교통</span><div class="bar"><i style="width:92%"></i></div><span class="v">92</span></div>
+       <div class="r"><span>전철</span><div class="bar"><i style="width:82.4%"></i></div><span class="v">82.4</span></div>
+       <div class="r"><span>택시</span><div class="bar"><i style="width:73.6%"></i></div><span class="v">73.6</span></div>
+       <div class="r"><span>자동차</span><div class="bar"><i style="width:51.5%"></i></div><span class="v">51.5</span></div>
+       <div class="r"><span>연필</span><div class="bar"><i style="width:8.9%"></i></div><span class="v">8.9</span></div>
+     </div>
+     <p class="lead" style="margin-top:3vh">1위 99점 · 10위 90점 · 100위 70점 · 1,000위 40점 · 10,000위 10점</p>`,
     `<div class="kicker">STEP 3 · 힌트가 멈추는 때</div>
      <h1><em>${w}점</em> 이상이면 즉시 멈춤</h1>
      <p class="lead">${w}점 이상인 힌트가 나오면 힌트 제시가 바로 끝나고 <b>그 힌트가 공개</b>됩니다.<br>10개를 다 낼 때까지 안 나오면 <b>점수가 가장 높았던 힌트</b>가 공개됩니다.<br><span class="hot">출제자는 너무 노골적인 힌트를 조심!</span></p>`,
@@ -554,7 +556,7 @@ function renderSide() {
     ${S.phase === 'guess' && !S.guessResults ? `<div class="side-title">남은 시간</div><div class="timer ${timer.left <= 30 ? 'low' : ''}" id="timer">${Math.floor(timer.left / 60)}:${String(timer.left % 60).padStart(2, '0')}</div>
       <div class="row" style="justify-content:center"><button class="btn" id="tStart">${timer.id ? '일시정지' : '시작'}</button><button class="btn" id="tReset">초기화</button></div>` : ''}
     <div class="meta">
-      점수: ${esc(info.model || '')} 채점 (${esc(info.embed || '')} 임베딩 점수 참고)<br>
+      점수: ${info.scorer === 'gpt' ? `${esc(info.model)} 채점 (${esc(info.embed)} 참고)` : `${esc(info.embed || '')} 순위`}<br>
       힌트 종료 ${S.winAt}점<br>
       <a href="#" id="openIntro" style="color:var(--dim)">게임 설명 보기</a>${inGame ? ' · <a href="#" id="reset" style="color:var(--dim)">게임 초기화</a>' : ''}
     </div>`;
@@ -631,12 +633,13 @@ const bind = {
         render();
         try {
           const [r] = await api(S.hidden, [w]);
-          if (r.score == null) throw new Error('점수를 매기지 못했습니다');
+          if (r.score == null) throw Object.assign(new Error(`'${w}'은(는) 사전에 없는 단어입니다. 다른 단어를 써 주세요`), { plain: true });
           Object.assign(h, { score: r.score, embed: r.embed, pending: false, fresh: true });
         } catch (e) {
           S.hints.splice(S.hints.indexOf(h), 1);
           draft = w;
-          alertMsg = '채점 오류: ' + e.message + ' (다시 Enter)';
+          alertMsg = e.plain ? e.message : '채점 오류: ' + e.message + ' (다시 Enter)';
+          if (e.plain) draft = '';
         }
         render();
       };
